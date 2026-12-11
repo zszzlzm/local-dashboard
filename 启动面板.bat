@@ -11,12 +11,11 @@ if errorlevel 1 (
   exit /b 1
 )
 
-rem ---- 已经在运行就直接开浏览器 ----
+rem ---- 已经在运行就直接开页面 ----
 netstat -ano | findstr ":8091" | findstr /i "LISTENING" >nul
 if not errorlevel 1 (
   echo 面板已经在运行，直接打开页面。
-  start "" http://localhost:8091/
-  exit /b 0
+  goto openpanel
 )
 
 rem ---- 传感器读取器 fvsdk.exe 不在时自动重建（用系统自带 .NET 编译器，无需联网）----
@@ -55,6 +54,32 @@ pause
 exit /b 1
 
 :ready
-echo 启动成功，正在打开浏览器...
+echo 启动成功，正在打开监控窗口...
+goto openpanel
+
+rem ==== 轻量窗口：应用模式 + 独立干净配置 ====
+rem 实测对比（同一个面板页）：
+rem   Chrome 普通窗口(带会话恢复/扩展)  ~930MB / 12 进程
+rem   Edge   应用模式+干净配置          ~880MB / 16 进程
+rem   Chrome 应用模式+干净配置+精简参数 ~340MB /  6 进程，关窗后零残留
+rem 专用 profile 在 %LocalAppData%\local-dashboard\，与日常浏览器互不干扰
+:openpanel
+set "CHROME_EXE="
+if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+if not defined CHROME_EXE if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+if not defined CHROME_EXE if exist "%LocalAppData%\Google\Chrome\Application\chrome.exe" set "CHROME_EXE=%LocalAppData%\Google\Chrome\Application\chrome.exe"
+if defined CHROME_EXE goto open_chrome
+set "EDGE_EXE="
+if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set "EDGE_EXE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+if not defined EDGE_EXE if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "EDGE_EXE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+if defined EDGE_EXE goto open_edge
 start "" http://localhost:8091/
+exit /b 0
+
+:open_chrome
+start "" "%CHROME_EXE%" --app=http://localhost:8091/ --user-data-dir="%LocalAppData%\local-dashboard\browser" --no-first-run --no-default-browser-check --disable-background-networking --disable-sync --disable-breakpad --disable-component-update --in-process-gpu --disable-extensions
+exit /b 0
+
+:open_edge
+start "" "%EDGE_EXE%" --app=http://localhost:8091/ --user-data-dir="%LocalAppData%\local-dashboard\browser-edge" --no-first-run --no-default-browser-check
 exit /b 0
