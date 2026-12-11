@@ -84,9 +84,10 @@ function ask() {
   });
 }
 
-// 供 server.js 调用：返回最近一次可用的 FrameView 指标（可能为 null）
-async function getFv() {
-  const fresh = last && (Date.now() - lastAt) < 4000;
+// 供 sampler.js 调用：返回最近一次可用的 FrameView 指标（可能为 null）
+// force=true 时跳过内部缓存强制采新样（采样环用；普通读取用缓存）
+async function getFv(force) {
+  const fresh = !force && last && (Date.now() - lastAt) < 4000;
   if (fresh) return last;
 
   const obj = await ask();

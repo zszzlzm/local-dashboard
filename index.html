@@ -367,7 +367,10 @@ function drawChart() {
 
 // ---- 渲染 ----
 let lastOk = 0;
+let refreshing = false;   // 在飞请求去重（后端现在 <10ms，双保险）
 async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
   let d;
   try {
     const r = await fetch('/api/stats', { cache: 'no-store' });
@@ -375,8 +378,10 @@ async function refresh() {
   } catch (e) {
     $('dot').classList.remove('ok');
     $('status').textContent = '后端未连接，正在重试… 请双击「启动面板.bat」（连上后本页会自动恢复，无需刷新）';
+    refreshing = false;
     return;
   }
+  refreshing = false;
   lastOk = Date.now();
   $('dot').classList.add('ok');
   $('status').textContent = '刷新于 ' + new Date().toLocaleTimeString() + '（每 2 秒）';
@@ -524,7 +529,9 @@ async function refresh() {
 }
 
 refresh();
-setInterval(refresh, 2000);
+// 页面在后台时暂停轮询（省 CPU/省子进程），回到前台立即拉一次
+setInterval(() => { if (!document.hidden) refresh(); }, 2000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 window.addEventListener('resize', drawChart);
 </script>
 </body>
