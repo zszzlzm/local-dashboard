@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本地模型监控面板</title>
+<style>
+  :root {
+    --bg: #0f1420; --card: #171e2e; --card2: #1c2438; --line: #2a3550;
+    --text: #e8edf7; --muted: #8b98b5; --accent: #4da3ff; --green: #3ddc84;
+    --orange: #ffb347; --red: #ff5d5d; --purple: #b48cff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; }
+
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 10;
+  }
+  header h1 { font-size: 17px; font-weight: 600; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); flex: none; }
+  .dot.ok { background: var(--green); }
+  #status { color: var(--muted); font-size: 12px; }
+  .tabs { margin-left: auto; display: flex; gap: 6px; }
+  .tab {
+    padding: 7px 16px; border-radius: 8px; border: 1px solid var(--line);
+    background: transparent; color: var(--muted); cursor: pointer; font-size: 13px;
+  }
+  .tab.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  main { padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+  }
+  .card h2 { font-size: 13px; color: var(--muted); font-weight: 600; margin-bottom: 10px;
+    text-transform: uppercase; letter-spacing: .5px; }
+  .big { font-size: 30px; font-weight: 700; }
+  .big small { font-size: 14px; color: var(--muted); font-weight: 400; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 4px; word-break: break-all; }
+  .bar { height: 8px; background: var(--card2); border-radius: 4px; overflow: hidden; margin: 8px 0 4px; }
+  .bar > div { height: 100%; border-radius: 4px; background: var(--accent); transition: width .4s; }
+  .kv { display: flex; justify-content: space-between; padding: 3px 0; font-size: 13px; }
+  .kv span:first-child { color: var(--muted); }
+  canvas { width: 100%; height: 46px; margin-top: 8px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 4px 6px; border-bottom: 1px solid rgba(42,53,80,.4); }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pname { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  #view-embed { display: none; height: calc(100vh - 120px); }
+  #view-embed.active { display: block; }
+  #view-deepseek { display: none; }
+  #view-deepseek.active { display: block; }
+  #view-stats.hidden { display: none; }
+  #embedFrame { width: 100%; height: 100%; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  .embed-tools { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+  .embed-tools a { color: var(--accent); font-size: 13px; text-decoration: none; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .btn {
+    background: var(--card2); border: 1px solid var(--line); color: var(--text);
+    padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; text-decoration: none;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  input.key {
+    background: var(--card2); border: 1px solid var(--line); color: var(--text);
+    padding: 7px 10px; border-radius: 8px; font-size: 13px;
+  }
+  code { background: var(--card2); padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <h1>本地模型监控面板</h1>
+  <span id="status">连接中…</span>
+  <nav class="tabs">
+    <button class="tab active" id="tab-stats" onclick="switchTab('stats')">系统监控</button>
+    <button class="tab" id="tab-embed" onclick="switchTab('embed')">模型界面 (8090)</button>
+    <button class="tab" id="tab-deepseek" onclick="switchTab('deepseek')">DeepSeek 用量</button>
+  </nav>
+</header>
+
+<main>
+  <div id="view-stats">
+    <div class="grid">
+      <!-- GPU -->
+      <div class="card" style="grid-column: 1 / -1;">
+        <h2>GPU · <span id="gpuName">检测中…</span></h2>
+        <div style="display:flex; gap:28px; flex-wrap:wrap; align-items:flex-end;">
+          <div><div class="big" id="gpuUtil">--<small>%</small></div><div class="sub">GPU 利用率</div></div>
+          <div><div class="big" id="gpuMemUtil">--<small>%</small></div><div class="sub">显存控制器利用率</div></div>
+          <div><div class="big" id="gpuTemp">--<small>°C</small></div><div class="sub">温度</div></div>
+          <div><div class="big" id="gpuPower">--<small>W</small></div><div class="sub">功耗</div></div>
+          <div style="flex:1; min-width:240px;">
+            <div class="kv"><span>显存</span><span id="gpuMemText">--</span></div>
+            <div class="bar"><div id="gpuMemBar" style="width:0%"></div></div>
+            <div class="kv"><span>核心频率</span><span id="gpuClock">--</span></div>
+            <div class="kv"><span>风扇</span><span id="gpuFan">--</span></div>
+            <div class="kv"><span>核心电压</span><span id="gpuVolt" title="来源: NVIDIA FrameView SDK (nvidia-smi 不提供电压)">--</span></div>
+            <div class="kv"><span>风扇转速</span><span id="gpuFanRpm" title="来源: NVIDIA FrameView SDK">--</span></div>
+            <div class="kv"><span>驱动版本</span><span id="gpuDriver">--</span></div>
+          </div>
+        </div>
+        <canvas id="gpuChart" height="46"></canvas>
+        <div class="sub">曲线：蓝 = GPU 利用率，紫 = 显存占用（最近 2 分钟）</div>
+      </div>
+
+      <!-- CPU -->
+      <div class="card">
+        <h2>CPU</h2>
+        <div class="big" id="cpuPercent">--<small>%</small></div>
+        <div class="bar"><div id="cpuBar" style="width:0%"></div></div>
+        <div class="kv"><span>型号</span><span id="cpuModel" class="pname">--</span></div>
+        <div class="kv"><span>逻辑核心</span><span id="cpuCores">--</span></div>
+        <div class="kv"><span>实时频率</span><span id="cpuFreq">--</span></div>
+        <div class="kv"><span>封装温度</span><span id="cpuTemp">--</span></div>
+        <div class="kv"><span>封装功耗</span><span id="cpuPower" title="来源: NVIDIA FrameView SDK">--</span></div>
+        <div class="kv"><span>负载 (1/5/15 分钟)</span><span id="cpuLoad">--</span></div>
+      </div>
+
+      <!-- 内存 -->
+      <div class="card">
+        <h2>内存</h2>
+        <div class="big" id="memPercent">--<small>%</small></div>
+        <div class="bar"><div id="memBar" style="width:0%"></div></div>
+        <div class="kv"><span>已用 / 总计</span><span id="memText">--</span></div>
+        <div class="kv"><span>可用</span><span id="memFree">--</span></div>
+        <h2 style="margin-top:14px;">系统</h2>
+        <div class="kv"><span>主机名</span><span id="hostName">--</span></div>
+        <div class="kv"><span>已运行</span><span id="uptime">--</span></div>
+      </div>
+
+      <!-- 磁盘 -->
+      <div class="card">
+        <h2>磁盘</h2>
+        <div id="diskList"><div class="sub">加载中…</div></div>
+      </div>
+
+      <!-- 网络 -->
+      <div class="card">
+        <h2>网络</h2>
+        <div id="netList"><div class="sub">加载中…</div></div>
+      </div>
+
+      <!-- GPU 进程 -->
+      <div class="card">
+        <h2>GPU 进程（正在使用 GPU）</h2>
+        <table><thead><tr><th>PID</th><th>进程</th><th class="num">GPU 利用率</th><th class="num">显存带宽</th></tr></thead>
+        <tbody id="gpuProcBody"><tr><td colspan="4" class="sub">--</td></tr></tbody></table>
+        <div class="sub" id="gpuIdle" style="margin-top:8px;"></div>
+      </div>
+
+      <!-- 进程 -->
+      <div class="card" style="grid-column: 1 / -1;">
+        <h2>进程（按内存占用，前 15）</h2>
+        <table><thead><tr><th>PID</th><th>进程</th><th class="num">内存 (MiB)</th><th class="num">CPU 累计 (秒)</th></tr></thead>
+        <tbody id="procBody"><tr><td colspan="4" class="sub">加载中…</td></tr></tbody></table>
+      </div>
+    </div>
+  </div>
+
+  <div id="view-embed">
+    <div class="embed-tools">
+      <span class="hint" id="embedUrlText"></span>
+      <a id="embedOpen" href="#" target="_blank">在新窗口打开 ↗</a>
+    </div>
+    <iframe id="embedFrame" src="about:blank"></iframe>
+  </div>
+
+  <div id="view-deepseek">
+    <div class="grid">
+      <div class="card" style="grid-column: 1 / -1;">
+        <h2>DeepSeek 账户</h2>
+        <div style="display:flex; gap:28px; flex-wrap:wrap; align-items:flex-end;">
+          <div><div class="big" id="dsBalance">--</div><div class="sub">总余额</div></div>
+          <div style="flex:1; min-width:260px;">
+            <div class="kv"><span>可用</span><span id="dsAvail">--</span></div>
+            <div class="kv"><span>赠送余额</span><span id="dsGranted">--</span></div>
+            <div class="kv"><span>充值余额</span><span id="dsTopped">--</span></div>
+            <div class="kv"><span>更新时间</span><span id="dsTime">--</span></div>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <button class="btn" id="dsRefreshBtn" onclick="loadDeepseek(true)">刷新</button>
+            <a class="btn" id="dsOpenPage" href="https://platform.deepseek.com/usage" target="_blank">打开用量详情页 ↗</a>
+          </div>
+        </div>
+        <div class="sub" id="dsMsg" style="margin-top:10px;"></div>
+        <div id="dsKeyBox" style="margin-top:14px; display:none;">
+          <div class="hint" style="margin-bottom:6px;">首次使用：粘贴 DeepSeek API key（以 sk- 开头）。只保存在本机 config.json，仅用于调官方余额接口，不会外传给其它地方。</div>
+          <div style="display:flex; gap:8px;">
+            <input class="key" id="dsKeyInput" type="password" placeholder="sk-..." style="flex:1;" onkeydown="if(event.key==='Enter')saveDeepseekKey()">
+            <button class="btn" onclick="saveDeepseekKey()">保存并查询</button>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="grid-column: 1 / -1;">
+        <h2>说明</h2>
+        <div class="sub" style="margin-top:0;">
+          DeepSeek 官网返回了 <code>Content-Security-Policy: frame-ancestors 'none'</code>，
+          浏览器会拒绝把它嵌进任何 iframe，所以这里无法像 8090 那样直接内嵌页面。<br>
+          作为替代：本标签直接调 DeepSeek 官方余额接口（api.deepseek.com/user/balance）显示余额，
+          点「打开用量详情页」可在新窗口查看完整的消费图表。余额数据缓存 5 分钟，点刷新可强制更新。
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmtBytes = b => {
+  if (b == null) return '--';
+  const u = ['B','KB','MB','GB','TB']; let i = 0;
+  while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; }
+  return b.toFixed(i ? 1 : 0) + ' ' + u[i];
+};
+const fmtMiB = m => m == null ? '--' : fmtBytes(m * 1024 * 1024);
+const fmtUptime = s => {
+  s = Math.floor(s);
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return (d ? d + ' 天 ' : '') + h + ' 小时 ' + m + ' 分';
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---- 速度格式化 / 小曲线图 ----
+const fmtSpeedB = b => { // 磁盘字节/秒
+  if (b == null) return '--';
+  if (b < 1024) return b.toFixed(0) + ' B/s';
+  if (b < 1048576) return (b / 1024).toFixed(1) + ' KB/s';
+  return (b / 1048576).toFixed(1) + ' MB/s';
+};
+const fmtBps = b => { // 网络比特/秒
+  if (!b) return '0';
+  const mbps = b * 8 / 1048576;
+  if (mbps < 0.1) return Math.round(b * 8 / 1024) + ' Kbps';
+  return mbps.toFixed(1) + ' Mbps';
+};
+const fmtLink = b => b >= 1e9 ? (b / 1e9).toFixed(1) + ' Gbps' : b >= 1e6 ? Math.round(b / 1e6) + ' Mbps' : '断开';
+
+const diskHist = {}, netHist = {};
+const MAXH2 = 60;
+function plot(cv, series) {
+  if (!cv) return;
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 280, h = 34;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, w, h);
+  for (const s of series) {
+    if (!s.data || s.data.length < 2 || !s.scale) continue;
+    ctx.beginPath(); ctx.strokeStyle = s.color; ctx.lineWidth = 1.5;
+    s.data.forEach((v, i) => {
+      const x = i / (MAXH2 - 1) * w, y = h - 2 - Math.min(1, v / s.scale) * (h - 4);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+  }
+}
+const push = (arr, v) => { arr.push(v); if (arr.length > MAXH2) arr.shift(); };
+
+// ---- 标签页 ----
+let embedLoaded = false;
+let dsLoaded = false;
+function switchTab(which) {
+  $('tab-stats').classList.toggle('active', which === 'stats');
+  $('tab-embed').classList.toggle('active', which === 'embed');
+  $('tab-deepseek').classList.toggle('active', which === 'deepseek');
+  $('view-stats').classList.toggle('hidden', which !== 'stats');
+  $('view-embed').classList.toggle('active', which === 'embed');
+  $('view-deepseek').classList.toggle('active', which === 'deepseek');
+  if (which === 'embed' && !embedLoaded) {
+    embedLoaded = true;
+    fetch('/api/stats').then(r => r.json()).then(d => {
+      const u = d.embedUrl || 'http://127.0.0.1:8090/';
+      $('embedFrame').src = u;
+      $('embedUrlText').textContent = u;
+      $('embedOpen').href = u;
+    }).catch(() => {
+      $('embedFrame').src = 'http://127.0.0.1:8090/';
+      $('embedUrlText').textContent = 'http://127.0.0.1:8090/';
+    });
+  }
+  if (which === 'deepseek' && !dsLoaded) { dsLoaded = true; loadDeepseek(false); }
+}
+
+// ---- DeepSeek 用量 ----
+async function loadDeepseek(force) {
+  const btn = $('dsRefreshBtn');
+  btn.disabled = true; btn.textContent = '查询中…';
+  try {
+    const r = await fetch('/api/deepseek' + (force ? '?refresh=1' : '')).then(r => r.json());
+    renderDeepseek(r);
+  } catch (e) {
+    $('dsMsg').textContent = '后端连接失败：' + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = '刷新';
+  }
+}
+
+function renderDeepseek(r) {
+  const msg = $('dsMsg');
+  $('dsKeyBox').style.display = r.configured ? 'none' : 'block';
+  if (!r.configured) {
+    $('dsBalance').textContent = '--';
+    msg.textContent = '尚未绑定 API key，在下方输入框粘贴后即可查询。';
+    return;
+  }
+  if (!r.ok) {
+    $('dsBalance').textContent = '--';
+    msg.textContent = '查询失败：' + (r.error || '未知错误');
+    return;
+  }
+  const infos = (r.data && r.data.balance_infos) || [];
+  const first = infos[0] || {};
+  const cur = first.currency ? ' <small>' + first.currency + '</small>' : '';
+  $('dsBalance').innerHTML = (first.total_balance != null ? first.total_balance : '--') + cur;
+  $('dsAvail').textContent = r.data.is_available == null ? '--' : (r.data.is_available ? '可用' : '不可用（余额不足或被限制）');
+  const sum = (k) => infos.length ? infos.map(x => x[k]).filter(v => v != null).join(' + ') : '--';
+  $('dsGranted').textContent = sum('granted_balance');
+  $('dsTopped').textContent = sum('topped_up_balance');
+  $('dsTime').textContent = new Date().toLocaleTimeString();
+  msg.textContent = infos.length ? '' : '接口返回了空余额列表。';
+  if (r.usageUrl) $('dsOpenPage').href = r.usageUrl;
+}
+
+async function saveDeepseekKey() {
+  const key = $('dsKeyInput').value.trim();
+  if (!key) { $('dsMsg').textContent = '请先粘贴 API key'; return; }
+  $('dsMsg').textContent = '正在保存并查询…';
+  try {
+    const r = await fetch('/api/deepseek-key', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key }),
+    }).then(r => r.json());
+    if (r.saved && r.ok) $('dsKeyInput').value = '';  // 查询成功才清空，失败留着方便改
+    renderDeepseek(r);
+  } catch (e) {
+    $('dsMsg').textContent = '保存失败：' + e.message;
+  }
+}
+
+// ---- 历史曲线 ----
+const hist = { util: [], mem: [] };
+const MAXH = 120;
+function drawChart() {
+  const cv = $('gpuChart'), dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth, h = 46;
+  cv.width = w * dpr; cv.height = h * dpr;
+  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, w, h);
+  const draw = (arr, color) => {
+    if (arr.length < 2) return;
+    ctx.beginPath(); ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+    arr.forEach((v, i) => {
+      const x = i / (MAXH - 1) * w, y = h - 2 - (v / 100) * (h - 4);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.stroke();
+  };
+  draw(hist.util, '#4da3ff');
+  draw(hist.mem, '#b48cff');
+}
+
+// ---- 渲染 ----
+let lastOk = 0;
+async function refresh() {
+  let d;
+  try {
+    const r = await fetch('/api/stats', { cache: 'no-store' });
+    d = await r.json();
+  } catch (e) {
+    $('dot').classList.remove('ok');
+    $('status').textContent = '后端未连接，正在重试… 请双击「启动面板.bat」（连上后本页会自动恢复，无需刷新）';
+    return;
+  }
+  lastOk = Date.now();
+  $('dot').classList.add('ok');
+  $('status').textContent = '刷新于 ' + new Date().toLocaleTimeString() + '（每 2 秒）';
+
+  // GPU
+  const g = d.gpu;
+  if (g) {
+    $('gpuName').textContent = g.name || 'NVIDIA GPU';
+    $('gpuUtil').innerHTML = (g.utilGpu ?? '--') + '<small>%</small>';
+    $('gpuMemUtil').innerHTML = (g.utilMem ?? '--') + '<small>%</small>';
+    $('gpuTemp').innerHTML = (g.temp ?? '--') + '<small>°C</small>';
+    $('gpuPower').innerHTML = (g.powerDraw != null ? g.powerDraw.toFixed(0) : '--') +
+      (g.powerMax ? ' <small>/ ' + g.powerMax.toFixed(0) + 'W</small>' : '<small>W</small>');
+    if (g.memTotal) {
+      const pct = g.memUsed / g.memTotal * 100;
+      $('gpuMemText').textContent = fmtMiB(g.memUsed) + ' / ' + fmtMiB(g.memTotal) + ' (' + pct.toFixed(0) + '%)';
+      const bar = $('gpuMemBar'); bar.style.width = pct + '%';
+      bar.style.background = pct > 92 ? 'var(--red)' : pct > 75 ? 'var(--orange)' : 'var(--accent)';
+    }
+    $('gpuClock').textContent = g.clockGpu != null ? g.clockGpu + ' MHz' : '--';
+    $('gpuFan').textContent = g.fan != null ? g.fan + ' %' : '--';
+    $('gpuDriver').textContent = g.driver || '--';
+
+    // 以下两项来自 NVIDIA FrameView SDK（nvidia-smi 不提供）
+    const fv = d.fv || {};
+    if (fv.ok) {
+      $('gpuVolt').textContent = fv.gpuVoltageMv != null ? Math.round(fv.gpuVoltageMv) + ' mV' : '不支持';
+      if (fv.gpuFanRpm != null) {
+        const fans = (fv.gpuFans || []).filter(x => x > 0);
+        $('gpuFanRpm').textContent = Math.round(fv.gpuFanRpm) + ' RPM'
+          + (fans.length > 1 ? '（' + fans.map(x => Math.round(x)).join(' / ') + '）' : '');
+      } else {
+        $('gpuFanRpm').textContent = '不支持';
+      }
+      if (fv.stale) $('gpuVolt').title = '数据略旧（FrameView 采样失败，显示上次值）';
+    } else {
+      $('gpuVolt').textContent = '不可用';
+      $('gpuFanRpm').textContent = '不可用';
+      const st = fv.status || {};
+      const why = st.error ? st.error : 'FrameView 服务未就绪';
+      $('gpuVolt').title = why;
+      $('gpuFanRpm').title = why;
+    }
+    hist.util.push(g.utilGpu ?? 0); hist.mem.push(g.memTotal ? g.memUsed / g.memTotal * 100 : 0);
+    if (hist.util.length > MAXH) { hist.util.shift(); hist.mem.shift(); }
+    drawChart();
+  } else {
+    $('gpuName').textContent = '未检测到 NVIDIA GPU / nvidia-smi';
+  }
+
+  // GPU 进程
+  $('gpuProcBody').innerHTML = (d.gpuProcs || []).length
+    ? d.gpuProcs.map(p => `<tr><td>${p.pid ?? '--'}</td><td class="pname" title="${esc(p.name)}">${esc(p.name)}</td><td class="num">${p.sm != null ? p.sm + ' %' : '--'}</td><td class="num">${p.mem != null ? p.mem + ' %' : '--'}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="sub">当前没有进程在使用 GPU</td></tr>';
+  const idle = d.gpuIdle || [];
+  $('gpuIdle').textContent = idle.length
+    ? `另有 ${idle.length} 个进程挂着 GPU 上下文但当前空闲：` + idle.map(p => p.name).join('、')
+    : '';
+
+  // CPU
+  const c = d.cpu || {};
+  $('cpuPercent').innerHTML = (c.percent != null ? c.percent.toFixed(0) : '--') + '<small>%</small>';
+  $('cpuBar').style.width = (c.percent ?? 0) + '%';
+  $('cpuModel').textContent = c.model || '--';
+  $('cpuModel').title = c.model || '';
+  $('cpuCores').textContent = c.cores ?? '--';
+  $('cpuLoad').textContent = c.loadavg ? c.loadavg.map(x => x.toFixed(2)).join(' / ') : '--';
+  $('cpuFreq').textContent = c.freq != null ? c.freq + ' MHz' : '--';
+  $('cpuFreq').title = c.freq != null ? '来源: ' + (c.freqSrc || '?') : '';
+  $('cpuTemp').textContent = c.temp != null ? c.temp + ' °C' : '不可用';
+  $('cpuTemp').title = c.temp != null ? '来源: ' + (c.tempSrc || '?') : '后端未取到 CPU 温度传感器';
+  $('cpuPower').textContent = c.power != null ? c.power.toFixed(1) + ' W' : '不可用';
+
+  // 内存
+  const m = d.mem || {};
+  if (m.total) {
+    const pct = m.used / m.total * 100;
+    $('memPercent').innerHTML = pct.toFixed(0) + '<small>%</small>';
+    const bar = $('memBar'); bar.style.width = pct + '%';
+    bar.style.background = pct > 90 ? 'var(--red)' : pct > 75 ? 'var(--orange)' : 'var(--green)';
+    $('memText').textContent = fmtBytes(m.used) + ' / ' + fmtBytes(m.total);
+    $('memFree').textContent = fmtBytes(m.free);
+  }
+  $('hostName').textContent = d.host ? d.host.hostname : '--';
+  $('uptime').textContent = d.host ? fmtUptime(d.host.uptime) : '--';
+
+  // 磁盘（型号/类型/活动/响应/读写速度 + 速度曲线）
+  for (const k of d.disks || []) {
+    const h = diskHist[k.device] || (diskHist[k.device] = { r: [], w: [] });
+    push(h.r, k.readBps || 0); push(h.w, k.writeBps || 0);
+  }
+  $('diskList').innerHTML = (d.disks || []).map(k => {
+    const used = k.total ? (1 - k.free / k.total) * 100 : 0;
+    const type = [k.media, k.bus].filter(Boolean).join(' ');
+    const cid = 'dchart-' + k.device.replace(':', '');
+    return `<div style="margin-bottom:12px;">
+      <div class="kv"><span><b>${esc(k.device)}</b> <span class="sub">${esc(k.model || '')}</span></span><span class="sub">${esc(type)}</span></div>
+      <div class="kv"><span>活动 ${k.busy != null ? k.busy + '%' : '--'} · 响应 ${k.respMs != null ? k.respMs + ' ms' : '--'}</span><span>读 ${fmtSpeedB(k.readBps)} · 写 ${fmtSpeedB(k.writeBps)}</span></div>
+      <canvas id="${cid}" height="34"></canvas>
+      <div class="bar"><div style="width:${used}%; background:var(--purple)"></div></div>
+      <div class="kv"><span class="sub">容量</span><span class="sub">${k.total ? fmtBytes(k.total - k.free) + ' / ' + fmtBytes(k.total) + ' (' + used.toFixed(0) + '%)' : '--'}</span></div>
+    </div>`;
+  }).join('') || '<div class="sub">--</div>';
+  for (const k of d.disks || []) {
+    const h = diskHist[k.device];
+    const scale = Math.max(1048576, ...h.r, ...h.w); // 至少 1 MB/s 满刻度
+    plot(document.getElementById('dchart-' + k.device.replace(':', '')), [
+      { data: h.r, color: '#4da3ff', scale },
+      { data: h.w, color: '#3ddc84', scale },
+    ]);
+  }
+
+  // 网络（实时收发 + 链路速度 + IP + 曲线）
+  const nets = (d.nets || []).filter(n => n.status !== 'Disconnected' || n.rxBps || n.txBps);
+  for (const n of nets) {
+    const h = netHist[n.alias || n.desc] || (netHist[n.alias || n.desc] = { rx: [], tx: [] });
+    push(h.rx, n.rxBps || 0); push(h.tx, n.txBps || 0);
+  }
+  $('netList').innerHTML = nets.map(n => {
+    const key = n.alias || n.desc || '';
+    const cid = 'nchart-' + key.replace(/[^\w\u4e00-\u9fa5]/g, '');
+    const disc = n.status === 'Disconnected';
+    return `<div style="margin-bottom:12px;">
+      <div class="kv"><span><b>${esc(n.alias || '')}</b> <span class="sub">${esc(n.desc || '')}</span></span><span class="sub">${disc ? '已断开' : esc(fmtLink(n.linkBps))}</span></div>
+      <div class="kv"><span>接收 ${fmtBps(n.rxBps)}</span><span>发送 ${fmtBps(n.txBps)}</span></div>
+      <canvas id="${cid}" height="34"></canvas>
+      <div class="kv"><span class="sub">IPv4</span><span class="sub">${esc(n.ip4 || '--')}</span></div>
+      ${n.ip6 ? `<div class="kv"><span class="sub">IPv6</span><span class="sub pname" title="${esc(n.ip6)}">${esc(n.ip6)}</span></div>` : ''}
+    </div>`;
+  }).join('') || '<div class="sub">未检测到物理网卡</div>';
+  for (const n of nets) {
+    const key = n.alias || n.desc || '';
+    const h = netHist[key];
+    const scale = Math.max(524288, ...h.rx, ...h.tx); // 至少 4 Mbps 满刻度
+    plot(document.getElementById('nchart-' + key.replace(/[^\w\u4e00-\u9fa5]/g, '')), [
+      { data: h.rx, color: '#ff5d9e', scale },
+      { data: h.tx, color: '#4da3ff', scale },
+    ]);
+  }
+
+  // 进程
+  $('procBody').innerHTML = (d.procs || []).map(p =>
+    `<tr><td>${p.pid}</td><td class="pname" title="${esc(p.name)}">${esc(p.name)}</td><td class="num">${p.mem}</td><td class="num">${p.cpu}</td></tr>`).join('')
+    || '<tr><td colspan="4" class="sub">--</td></tr>';
+}
+
+refresh();
+setInterval(refresh, 2000);
+window.addEventListener('resize', drawChart);
+</script>
+</body>
+</html>

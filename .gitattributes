@@ -1,0 +1,4 @@
+# .bat 必须保持 CRLF，否则 cmd 解析可能出错
+*.bat text eol=crlf
+*.cs  text eol=crlf
+*     text=auto eol=lf

@@ -1,0 +1,11 @@
+# 敏感信息：DeepSeek API key，绝不入库
+config.json
+
+# 运行日志
+*.log
+
+# 编译产物（启动面板.bat 会用系统自带 csc.exe 自动重建）
+fvsdk.exe
+
+# Node
+node_modules/
