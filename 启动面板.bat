@@ -77,7 +77,7 @@ start "" http://localhost:8091/
 exit /b 0
 
 :open_chrome
-start "" "%CHROME_EXE%" --app=http://localhost:8091/ --user-data-dir="%LocalAppData%\local-dashboard\browser" --no-first-run --no-default-browser-check --disable-background-networking --disable-sync --disable-breakpad --disable-component-update --in-process-gpu --disable-extensions
+start "" "%CHROME_EXE%" --app=http://localhost:8091/ --user-data-dir="%LocalAppData%\local-dashboard\browser" --no-first-run --no-default-browser-check --disable-background-networking --disable-sync --disable-breakpad --disable-component-update --disable-extensions
 exit /b 0
 
 :open_edge
