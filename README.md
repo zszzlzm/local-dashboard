@@ -26,7 +26,7 @@
 |---|---|
 | GPU 利用率/显存/温度/功耗/驱动 | 英伟达 `nvidia-smi`（驱动自带 CLI） |
 | **GPU 核心电压、风扇转速(RPM)、CPU 封装温度/功耗** | **英伟达 FrameView SDK**（`C:\Program Files\NVIDIA Corporation\FrameViewSDK`，NVIDIA App 内置的同一套组件；本面板通过自带的 `fvsdk.exe` 读取） |
-| CPU 使用率/型号、内存、磁盘容量/速度/型号、网卡速度/IP、进程 | Windows 自带 WMI / PowerShell |
+| CPU 使用率/型号、内存、磁盘容量/速度/型号、网卡速度/IP、进程 | 常驻 `collector.exe`（系统性能计数器/原生 API）+ 10 分钟一次 PowerShell（磁盘型号/网卡/IP） |
 | DeepSeek 账户余额 | DeepSeek 官方接口 `api.deepseek.com/user/balance`（需自备 API key，存本机 `config.json`，仅本机可见） |
 
 ### 关于 FrameView SDK
@@ -45,6 +45,21 @@
 
 > 手动重建：`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe -nologo -target:exe -platform:x64 -out:fvsdk.exe fvsdk.cs`
 > 自检：`fvsdk.exe --once` 会输出一行 JSON。
+
+### 常驻采集器 collector.exe
+
+原先每 3 秒 / 15 秒各 spawn 一次 PowerShell（每次背 70-90MB 基线），现在改为一个常驻的 `collector.exe`：
+
+- `collector.cs` —— 采集器源码（只用系统自带 .NET Framework，无第三方依赖）
+- `collector.exe` —— 编译产物；`启动面板.bat` 发现它缺失时自动重建
+- `collector-bridge.js` —— Node 拉起的子进程桥接，按行解析 stdout JSON；异常退出后冷却 10 秒自动重启
+
+采集内容：内存、磁盘速度/响应时间、网络速度（5 秒快环）；进程表/pmap、CPU 频率、磁盘容量（30 秒慢环）。
+全走 PerformanceCounter / 原生 API，不跑 WMI 查询、不 spawn 子进程。
+静态信息（磁盘型号/网卡/IP/CPU 温度兜底）仍由 PowerShell 每 10 分钟查一次。
+
+> 手动重建：`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe -nologo -codepage:65001 -target:exe -platform:x64 -out:collector.exe collector.cs`
+> 自检：`collector.exe --once` 会输出 fast/med 两行 JSON。
 
 ## 可选参数（环境变量）
 
@@ -65,9 +80,10 @@ set EMBED_URL=http://127.0.0.1:8188/ && node server.js
 
 - **`sampler.js`（后台采样环）**：所有周期采集集中在这里，每个环单飞（上一轮没跑完自动跳过）、失败保留旧值（serve-stale）：
   - CPU% 用 Node `os.cpus()` tick 差分（2 秒），**替代了 1.1 秒的 WMI `Win32_Processor` 查询**
-  - GPU 基础指标 2.5 秒（nvidia-smi 仅 ~60ms）；GPU 进程表 10 秒（pmon 较重）
-  - PowerShell 拆两环：快环 3 秒只查磁盘/网络速度+内存（~600ms），慢环 15 秒查进程表/频率/容量
-  - FrameView 强制采样 3.5 秒；静态信息（磁盘型号/网卡）10 分钟
+  - GPU 基础指标 4 秒（nvidia-smi 仅 ~60ms）；GPU 进程表 20 秒（pmon 较重）
+  - 常驻 `collector.exe`：5 秒快环（内存/磁盘/网络速度）+ 30 秒慢环（进程表/频率/容量）
+  - FrameView 强制采样 5 秒；静态信息（磁盘型号/网卡）10 分钟
+  - 后台栈内存：node ~64MB（`--max-old-space-size=48` 封顶）+ collector ~25MB + fvsdk ~26MB，且**不再有 PowerShell 瞬态峰值**
 - **`server.js`（HTTP 层）**：`/api/stats` 纯同步读缓存组装，**不启动任何子进程，响应 ~1ms**（优化前缓存未命中要 2.4 秒）
 
 前端配套优化：页面切到后台时暂停轮询，回到前台立即拉一次；在飞请求去重。
@@ -100,7 +116,7 @@ set EMBED_URL=http://127.0.0.1:8188/ && node server.js
 
 ## 说明
 
-- 纯 Node.js（后端/前端）无第三方依赖；GPU 基础数据来自 `nvidia-smi`，传感器细节来自已安装的 NVIDIA FrameView SDK，CPU/内存/磁盘/进程来自 PowerShell WMI。
+- 纯 Node.js（后端/前端）无第三方依赖；GPU 基础数据来自 `nvidia-smi`，传感器细节来自已安装的 NVIDIA FrameView SDK，内存/磁盘/网络/进程来自常驻 C# 采集器 `collector.exe`，静态硬件信息来自 PowerShell。
 - 所有硬件/系统数据只在本机流转；唯一的例外是「DeepSeek 用量」标签，它用你自己的 API key 调 DeepSeek 官方余额接口（不绑定 key 就完全不发起外部请求）。key 明文存在本目录 `config.json`，分享/备份文件夹时注意。
 - WDDM 驱动模式下 `nvidia-smi` 不提供**单进程显存**，所以进程级只有利用率，显存只有总量；「挂着 GPU 上下文但空闲」的进程会单独用小字列出（你的模型进程空闲时属于这一类）。
 - 关掉面板不影响 8090 的模型服务。

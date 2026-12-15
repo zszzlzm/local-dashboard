@@ -204,13 +204,21 @@ const server = http.createServer(async (req, res) => {
   // 采样器健康状态（各数据源最后成功时间 + 最近错误）
   if (url === '/api/debug') {
     const age = (src) => sampler.cache.ts[src] ? Date.now() - sampler.cache.ts[src] : null;
+    const mm = process.memoryUsage();
     return json({
       sources: {
         cpu: age('cpu'), gpu: age('gpu'), gpuProcs: age('gpuProcs'),
-        psFast: age('psFast'), psMed: age('psMed'), fv: age('fv'), static: age('static'),
+        collectorFast: age('collectorFast'), collectorMed: age('collectorMed'),
+        fv: age('fv'), static: age('static'),
       },
+      collector: sampler.getCollectorStatus(),
       ...sampler.getErrors(),
-      mem: { rssMB: Math.round(process.memoryUsage().rss / 1048576), uptimeS: Math.round(process.uptime()) },
+      mem: {
+        rssMB: Math.round(mm.rss / 1048576),
+        heapMB: Math.round(mm.heapUsed / 1048576),
+        heapTotalMB: Math.round(mm.heapTotal / 1048576),
+        uptimeS: Math.round(process.uptime()),
+      },
     });
   }
 

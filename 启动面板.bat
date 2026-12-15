@@ -18,12 +18,16 @@ if not errorlevel 1 (
   goto openpanel
 )
 
-rem ---- 传感器读取器 fvsdk.exe 不在时自动重建（用系统自带 .NET 编译器，无需联网）----
-if not exist "%~dp0fvsdk.exe" if exist "%~dp0fvsdk.cs" (
-  set "CSC="
-  if exist "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-  if not defined CSC if exist "%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
-  if defined CSC (
+rem ---- 采集器 collector.exe / 传感器读取器 fvsdk.exe 不在时自动重建（用系统自带 .NET 编译器，无需联网）----
+set "CSC="
+if exist "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+if not defined CSC if exist "%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+if defined CSC (
+  if not exist "%~dp0collector.exe" if exist "%~dp0collector.cs" (
+    echo 正在编译采集器 collector.exe ...
+    "!CSC!" -nologo -codepage:65001 -target:exe -platform:x64 -out:"%~dp0collector.exe" "%~dp0collector.cs" >nul 2>nul
+  )
+  if not exist "%~dp0fvsdk.exe" if exist "%~dp0fvsdk.cs" (
     echo 正在编译传感器读取器 fvsdk.exe ...
     "!CSC!" -nologo -target:exe -platform:x64 -out:"%~dp0fvsdk.exe" "%~dp0fvsdk.cs" >nul 2>nul
   )
@@ -32,7 +36,7 @@ if not exist "%~dp0fvsdk.exe" if exist "%~dp0fvsdk.cs" (
 rem ---- 后台启动（无窗口，关掉这个黑窗口也不影响）----
 echo 正在启动监控面板...
 if exist "%~dp0server.err.log" del /q "%~dp0server.err.log" >nul 2>nul
-powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList 'server.js' -WorkingDirectory '%~dp0.' -WindowStyle Hidden -RedirectStandardOutput '%~dp0server.log' -RedirectStandardError '%~dp0server.err.log'"
+powershell -NoProfile -WindowStyle Hidden -Command "Start-Process -FilePath 'node' -ArgumentList '--max-old-space-size=48','--max-semi-space-size=4','server.js' -WorkingDirectory '%~dp0.' -WindowStyle Hidden -RedirectStandardOutput '%~dp0server.log' -RedirectStandardError '%~dp0server.err.log'"
 
 rem ---- 等它就绪（最多 15 秒）----
 set /a n=0

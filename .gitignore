@@ -6,6 +6,7 @@ config.json
 
 # 编译产物（启动面板.bat 会用系统自带 csc.exe 自动重建）
 fvsdk.exe
+collector.exe
 
 # Node
 node_modules/

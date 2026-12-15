@@ -2,13 +2,14 @@
 // 设计原则：
 //   1. 请求路径零进程启动、零阻塞（响应 <10ms）
 //   2. CPU% 用 Node os.cpus() tick 差分，替代 1.1 秒的 WMI Win32_Processor 查询
-//   3. PowerShell 拆成 3 秒快环（磁盘/网络速度）和 15 秒慢环（进程表/频率/容量），
-//      避免每 3 秒背 2.2 秒的全量脚本
+//   3. 内存/磁盘/网络/进程/频率/容量由常驻 collector.exe 采集（5 秒快环 / 30 秒慢环），
+//      替代原先每 3 秒/15 秒 spawn 一次 PowerShell；PowerShell 只保留 10 分钟一次的静态块
 //   4. 每个环单飞（busy 时跳过），失败保留旧值（serve-stale），并记录错误供 /api/debug
 'use strict';
 const os = require('os');
 const { execFile } = require('child_process');
 const fvBridge = require('./fvsdk-bridge');
+const collectorBridge = require('./collector-bridge');
 
 // ---------- 基础工具 ----------
 function run(cmd, args, timeout) {
@@ -119,30 +120,9 @@ async function sampleGpuProcs() {
   markOk('gpuProcs');
 }
 
-// ---------- PowerShell 快环（3 秒）：磁盘/网络实时速度 + 内存 ----------
-const PS_FAST = [
-  "[Console]::OutputEncoding=[Text.Encoding]::UTF8;",
-  "$ErrorActionPreference='SilentlyContinue';",
-  "$os=Get-CimInstance Win32_OperatingSystem;",
-  "$mem=@{total=[long]$os.TotalVisibleMemorySize*1024; free=[long]$os.FreePhysicalMemory*1024};",
-  "$diskPerf=@(Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk | Where-Object { $_.Name -ne '_Total' } | ForEach-Object { @{name=$_.Name; busy=$_.PercentDiskTime; resp=[math]::Round($_.AvgDisksecPerTransfer/10000,1); r=[long]$_.DiskReadBytesPersec; w=[long]$_.DiskWriteBytesPersec} });",
-  "$netPerf=@(Get-CimInstance Win32_PerfFormattedData_Tcpip_NetworkInterface | Where-Object { $_.Name -notmatch 'Loopback|Pseudo' } | ForEach-Object { @{name=$_.Name; rx=[long]$_.BytesReceivedPersec; tx=[long]$_.BytesSentPersec; bw=[long]$_.CurrentBandwidth} });",
-  "@{mem=$mem; diskPerf=$diskPerf; netPerf=$netPerf} | ConvertTo-Json -Compress -Depth 5"
-].join(' ');
-
-// ---------- PowerShell 慢环（15 秒）：进程表 + pmap + WMI 频率 + 磁盘容量 ----------
-const PS_MED = [
-  "[Console]::OutputEncoding=[Text.Encoding]::UTF8;",
-  "$ErrorActionPreference='SilentlyContinue';",
-  "$all=Get-Process;",
-  "$pmap=@{}; $all | ForEach-Object { $pmap[[string]$_.Id] = $_.ProcessName };",
-  "$procs=@($all | Where-Object { $_.MainWindowTitle -or $_.WorkingSet64 -gt 30MB } | Sort-Object WorkingSet64 -Descending | Select-Object -First 15 | ForEach-Object { @{name=$_.ProcessName; pid=$_.Id; mem=[long]($_.WorkingSet64/1MB); cpu=if($_.CPU){[math]::Round($_.CPU,1)}else{0}} });",
-  "$pi=Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter \"Name='_Total'\";",
-  "$disks=@(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object { @{device=$_.DeviceID; total=[long]$_.Size; free=[long]$_.FreeSpace} });",
-  "@{procs=$procs; pmap=$pmap; cpuFreq=if($pi){$pi.ProcessorFrequency}else{$null}; disks=$disks} | ConvertTo-Json -Compress -Depth 5"
-].join(' ');
-
 // ---------- 静态块（10 分钟）：磁盘型号/网卡/CPU 温度源 ----------
+// 注意：内存/磁盘/网络速度、进程表、CPU 频率、磁盘容量已全部迁到 collector.exe，
+// 这里只剩每 10 分钟一次的静态查询（磁盘型号/网卡/IP/CPU 温度兜底）。
 const PS_STATIC = [
   "[Console]::OutputEncoding=[Text.Encoding]::UTF8;",
   "$ErrorActionPreference='SilentlyContinue';",
@@ -180,33 +160,34 @@ function start() {
   // CPU%：Node 原生，零成本，2 秒
   loop('cpu', 2000, async () => { sampleCpu(); });
 
-  // GPU 基础指标：2.5 秒（nvidia-smi 仅 ~60ms）
-  loop('gpu', 2500, sampleGpu);
+  // GPU 基础指标：4 秒（nvidia-smi 仅 ~60ms）
+  loop('gpu', 4000, sampleGpu);
 
-  // GPU 进程：10 秒（pmon 较重，进程级变化慢）
-  loop('gpuProcs', 10000, sampleGpuProcs);
+  // GPU 进程：20 秒（pmon 较重，进程级变化慢）
+  loop('gpuProcs', 20000, sampleGpuProcs);
 
-  // PS 快环：磁盘/网络速度 + 内存，3 秒（~600ms 后台均摊）
-  loop('psFast', 3000, async () => {
-    const d = await psJson(PS_FAST, 'psFast');
-    if (d.mem) cache.mem = d.mem;
-    if (d.diskPerf) cache.diskPerf = d.diskPerf;
-    if (d.netPerf) cache.netPerf = d.netPerf;
-    markOk('psFast');
+  // 常驻采集器 collector.exe：自带 5 秒快环（内存/磁盘/网络）+ 30 秒慢环（进程/频率/容量）
+  collectorBridge.startWithHandlers({
+    onFast: (d) => {
+      if (d.mem) cache.mem = d.mem;
+      if (d.diskPerf) cache.diskPerf = d.diskPerf;
+      if (d.netPerf) cache.netPerf = d.netPerf;
+      markOk('collectorFast');
+    },
+    onMed: (d) => {
+      if (d.procs) cache.procs = d.procs;
+      if (d.pmap) cache.pmap = d.pmap;
+      if (d.cpuFreq != null) cache.cpuFreq = d.cpuFreq;
+      if (d.disks) cache.disks = d.disks;
+      markOk('collectorMed');
+    },
   });
 
-  // PS 慢环：进程表/pmap/频率/容量，15 秒
-  loop('psMed', 15000, async () => {
-    const d = await psJson(PS_MED, 'psMed');
-    if (d.procs) cache.procs = d.procs;
-    if (d.pmap) cache.pmap = d.pmap;
-    if (d.cpuFreq != null) cache.cpuFreq = d.cpuFreq;
-    if (d.disks) cache.disks = d.disks;
-    markOk('psMed');
-  });
+  // collector 看门狗：异常退出后冷却 10 秒自动重启
+  loop('collectorWatch', 10000, async () => { collectorBridge.ensure(); });
 
-  // FrameView 预热：3.5 秒强制采一次，保证请求路径永远命中新缓存
-  loop('fv', 3500, async () => {
+  // FrameView 强制采样：5 秒（温度/电压/风扇变化慢，5 秒足够）
+  loop('fv', 5000, async () => {
     const r = await fvBridge.getFv(true);
     if (r && !r.stale) { cache.fv = r; markOk('fv'); }
     else throw new Error(fvBridge.status().error || 'FrameView 无数据');
@@ -220,5 +201,6 @@ function start() {
 }
 
 function getErrors() { return { recent: errors.slice(-20), perSource: cache.err }; }
+function getCollectorStatus() { return collectorBridge.status(); }
 
-module.exports = { cache, start, getErrors };
+module.exports = { cache, start, getErrors, getCollectorStatus };
