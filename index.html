@@ -41,8 +41,11 @@
   .sub { color: var(--muted); font-size: 12px; margin-top: 4px; word-break: break-all; }
   .bar { height: 8px; background: var(--card2); border-radius: 4px; overflow: hidden; margin: 8px 0 4px; }
   .bar > div { height: 100%; border-radius: 4px; background: var(--accent); transition: width .4s; }
-  .kv { display: flex; justify-content: space-between; padding: 3px 0; font-size: 13px; }
+  .kv { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 13px; }
   .kv span:first-child { color: var(--muted); }
+  .kv2 { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
+  .kv2 .wide { grid-column: 1 / -1; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px 18px; }
   canvas { width: 100%; height: 46px; margin-top: 8px; }
 
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -91,20 +94,23 @@
       <!-- GPU -->
       <div class="card" style="grid-column: 1 / -1;">
         <h2>GPU · <span id="gpuName">检测中…</span></h2>
-        <div style="display:flex; gap:28px; flex-wrap:wrap; align-items:flex-end;">
+        <div class="stats">
           <div><div class="big" id="gpuUtil">--<small>%</small></div><div class="sub">GPU 利用率</div></div>
           <div><div class="big" id="gpuMemUtil">--<small>%</small></div><div class="sub">显存控制器利用率</div></div>
           <div><div class="big" id="gpuTemp">--<small>°C</small></div><div class="sub">温度</div></div>
           <div><div class="big" id="gpuPower">--<small>W</small></div><div class="sub">功耗</div></div>
-          <div style="flex:1; min-width:240px;">
+        </div>
+        <div class="kv2" style="margin-top:10px;">
+          <div class="wide">
             <div class="kv"><span>显存</span><span id="gpuMemText">--</span></div>
             <div class="bar"><div id="gpuMemBar" style="width:0%"></div></div>
-            <div class="kv"><span>核心频率</span><span id="gpuClock">--</span></div>
-            <div class="kv"><span>风扇</span><span id="gpuFan">--</span></div>
-            <div class="kv"><span>核心电压</span><span id="gpuVolt" title="来源: NVIDIA FrameView SDK (nvidia-smi 不提供电压)">--</span></div>
-            <div class="kv"><span>风扇转速</span><span id="gpuFanRpm" title="来源: NVIDIA FrameView SDK">--</span></div>
-            <div class="kv"><span>驱动版本</span><span id="gpuDriver">--</span></div>
+            <div class="kv"><span>可用</span><span id="gpuMemFree">--</span></div>
           </div>
+          <div class="kv"><span>核心频率</span><span id="gpuClock">--</span></div>
+          <div class="kv"><span>风扇</span><span id="gpuFan">--</span></div>
+          <div class="kv"><span>核心电压</span><span id="gpuVolt" title="来源: NVIDIA FrameView SDK (nvidia-smi 不提供电压)">--</span></div>
+          <div class="kv"><span>风扇转速</span><span id="gpuFanRpm" title="来源: NVIDIA FrameView SDK">--</span></div>
+          <div class="kv"><span>驱动版本</span><span id="gpuDriver">--</span></div>
         </div>
         <canvas id="gpuChart" height="46"></canvas>
         <div class="sub">曲线：蓝 = GPU 利用率，紫 = 显存占用（最近 2 分钟）</div>
@@ -115,12 +121,14 @@
         <h2>CPU</h2>
         <div class="big" id="cpuPercent">--<small>%</small></div>
         <div class="bar"><div id="cpuBar" style="width:0%"></div></div>
-        <div class="kv"><span>型号</span><span id="cpuModel" class="pname">--</span></div>
-        <div class="kv"><span>逻辑核心</span><span id="cpuCores">--</span></div>
-        <div class="kv"><span>实时频率</span><span id="cpuFreq">--</span></div>
-        <div class="kv"><span>封装温度</span><span id="cpuTemp">--</span></div>
-        <div class="kv"><span>封装功耗</span><span id="cpuPower" title="来源: NVIDIA FrameView SDK">--</span></div>
-        <div class="kv"><span>负载 (1/5/15 分钟)</span><span id="cpuLoad">--</span></div>
+        <div class="kv2">
+          <div class="kv wide"><span>型号</span><span id="cpuModel" class="pname">--</span></div>
+          <div class="kv"><span>逻辑核心</span><span id="cpuCores">--</span></div>
+          <div class="kv"><span>实时频率</span><span id="cpuFreq">--</span></div>
+          <div class="kv"><span>封装温度</span><span id="cpuTemp">--</span></div>
+          <div class="kv"><span>封装功耗</span><span id="cpuPower" title="来源: NVIDIA FrameView SDK">--</span></div>
+          <div class="kv wide"><span>负载 (1/5/15 分钟)</span><span id="cpuLoad">--</span></div>
+        </div>
       </div>
 
       <!-- 内存 -->
@@ -128,11 +136,12 @@
         <h2>内存</h2>
         <div class="big" id="memPercent">--<small>%</small></div>
         <div class="bar"><div id="memBar" style="width:0%"></div></div>
-        <div class="kv"><span>已用 / 总计</span><span id="memText">--</span></div>
-        <div class="kv"><span>可用</span><span id="memFree">--</span></div>
-        <h2 style="margin-top:14px;">系统</h2>
-        <div class="kv"><span>主机名</span><span id="hostName">--</span></div>
-        <div class="kv"><span>已运行</span><span id="uptime">--</span></div>
+        <div class="kv2">
+          <div class="kv"><span>已用 / 总计</span><span id="memText">--</span></div>
+          <div class="kv"><span>可用</span><span id="memFree">--</span></div>
+          <div class="kv"><span>主机名</span><span id="hostName">--</span></div>
+          <div class="kv"><span>已运行</span><span id="uptime">--</span></div>
+        </div>
       </div>
 
       <!-- 磁盘 -->
@@ -220,6 +229,8 @@ const fmtBytes = b => {
   return b.toFixed(i ? 1 : 0) + ' ' + u[i];
 };
 const fmtMiB = m => m == null ? '--' : fmtBytes(m * 1024 * 1024);
+// 容量统一格式：已用 / 总量 (百分比)，显存、内存、磁盘共用
+const fmtCap = (used, total) => total ? fmtBytes(used) + ' / ' + fmtBytes(total) + ' (' + (used / total * 100).toFixed(0) + '%)' : '--';
 const fmtUptime = s => {
   s = Math.floor(s);
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
@@ -397,7 +408,9 @@ async function refresh() {
       (g.powerMax ? ' <small>/ ' + g.powerMax.toFixed(0) + 'W</small>' : '<small>W</small>');
     if (g.memTotal) {
       const pct = g.memUsed / g.memTotal * 100;
-      $('gpuMemText').textContent = fmtMiB(g.memUsed) + ' / ' + fmtMiB(g.memTotal) + ' (' + pct.toFixed(0) + '%)';
+      $('gpuMemText').textContent = fmtCap(g.memUsed * 1024 * 1024, g.memTotal * 1024 * 1024);
+      const freeB = (g.memFree != null ? g.memFree : g.memTotal - g.memUsed) * 1024 * 1024;
+      $('gpuMemFree').textContent = fmtBytes(freeB);
       const bar = $('gpuMemBar'); bar.style.width = pct + '%';
       bar.style.background = pct > 92 ? 'var(--red)' : pct > 75 ? 'var(--orange)' : 'var(--accent)';
     }
@@ -462,7 +475,7 @@ async function refresh() {
     $('memPercent').innerHTML = pct.toFixed(0) + '<small>%</small>';
     const bar = $('memBar'); bar.style.width = pct + '%';
     bar.style.background = pct > 90 ? 'var(--red)' : pct > 75 ? 'var(--orange)' : 'var(--green)';
-    $('memText').textContent = fmtBytes(m.used) + ' / ' + fmtBytes(m.total);
+    $('memText').textContent = fmtCap(m.used, m.total);
     $('memFree').textContent = fmtBytes(m.free);
   }
   $('hostName').textContent = d.host ? d.host.hostname : '--';
@@ -482,7 +495,7 @@ async function refresh() {
       <div class="kv"><span>活动 ${k.busy != null ? k.busy + '%' : '--'} · 响应 ${k.respMs != null ? k.respMs + ' ms' : '--'}</span><span>读 ${fmtSpeedB(k.readBps)} · 写 ${fmtSpeedB(k.writeBps)}</span></div>
       <canvas id="${cid}" height="34"></canvas>
       <div class="bar"><div style="width:${used}%; background:var(--purple)"></div></div>
-      <div class="kv"><span class="sub">容量</span><span class="sub">${k.total ? fmtBytes(k.total - k.free) + ' / ' + fmtBytes(k.total) + ' (' + used.toFixed(0) + '%)' : '--'}</span></div>
+      <div class="kv"><span class="sub">容量</span><span class="sub">${k.total ? fmtCap(k.total - k.free, k.total) : '--'}</span></div>
     </div>`;
   }).join('') || '<div class="sub">--</div>';
   for (const k of d.disks || []) {
